@@ -4,6 +4,7 @@ import {
   HomeIcon, UserGroupIcon, IdentificationIcon, BookOpenIcon, BuildingLibraryIcon, Squares2X2Icon,
   ClipboardDocumentCheckIcon, ChartBarIcon, TableCellsIcon, CalendarDaysIcon, BookmarkSquareIcon,
   TruckIcon, InboxArrowDownIcon, ArchiveBoxIcon, BuildingOffice2Icon, UsersIcon, ClockIcon,
+  MegaphoneIcon, ChatBubbleLeftRightIcon, CalendarIcon, DevicePhoneMobileIcon,
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -27,6 +28,15 @@ const sections = [
       { name: 'الحضور والغياب', href: '/dashboard/attendance', icon: ClipboardDocumentCheckIcon, roles: SCHOOL },
       { name: 'العلامات', href: '/dashboard/grades', icon: ChartBarIcon, roles: SCHOOL },
       { name: 'النتائج', href: '/dashboard/results', icon: TableCellsIcon, roles: SCHOOL },
+    ],
+  },
+  {
+    title: 'التواصل مع أولياء الأمور',
+    items: [
+      { name: 'الإعلانات', href: '/dashboard/announcements', icon: MegaphoneIcon, roles: SCHOOL },
+      { name: 'الرسائل', href: '/dashboard/messages', icon: ChatBubbleLeftRightIcon, roles: SCHOOL },
+      { name: 'الأحداث', href: '/dashboard/events', icon: CalendarIcon, roles: SCHOOL },
+      { name: 'أولياء الأمور', href: '/dashboard/parents', icon: DevicePhoneMobileIcon, roles: SCHOOL },
     ],
   },
   {

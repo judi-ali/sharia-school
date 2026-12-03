@@ -4,4 +4,5 @@ export type State = {
   message?: string;
   ok?: boolean;
   values?: Record<string, string>;
+  data?: unknown; // extra payload for the page (e.g. generated parent credentials)
 };

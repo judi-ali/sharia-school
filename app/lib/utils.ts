@@ -26,3 +26,12 @@ export const generatePagination = (currentPage: number, totalPages: number) => {
 // Timestamps (timestamptz) shown in Damascus time
 export const formatDateTime = (d: Date | string) =>
   new Intl.DateTimeFormat('ar-SY-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Damascus' }).format(new Date(d));
+
+// Syrian phone numbers: '+963 9xx xxx xxx', '00963…', '9xxxxxxxx' → '09xxxxxxxx'. Other numbers keep their digits.
+export const normalizePhone = (v: string) => {
+  const d = v.replace(/\D/g, '');
+  if (/^00963\d{9}$/.test(d)) return '0' + d.slice(5);
+  if (/^963\d{9}$/.test(d)) return '0' + d.slice(3);
+  if (/^9\d{8}$/.test(d)) return '0' + d;
+  return d;
+};

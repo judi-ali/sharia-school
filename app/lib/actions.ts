@@ -2,11 +2,13 @@
 
 import { z } from 'zod';
 import type { Sql } from 'postgres';
+import { after } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { AuthError } from 'next-auth';
 import { signIn } from '@/auth';
 import { sql } from './db';
-import { isUuid } from './utils';
+import { isUuid, todayStr } from './utils';
+import { pushEach } from './push';
 import { fetchParts, fetchScheme } from './data';
 import { SLOTS, activeSlots, defaultLabels, maxOf } from './grading';
 import { audit } from './audit';
@@ -519,6 +521,16 @@ export async function saveAttendance(groupId: string, date: string, _: State, fd
     if (st === '') remove.push(id);
     else if (ATT.includes(st)) upsert.push({ enrollment_id: id, status: st, note: String(fd.get(`note_${id}`) ?? '').trim() || null });
   }
+  // parents are notified once when their child is newly marked absent/late TODAY
+  const prev = date === todayStr() && upsert.length
+    ? await sql<{ enrollment_id: string; status: string }[]>`
+        SELECT enrollment_id, status FROM attendance WHERE date = ${date}::date
+          AND enrollment_id IN (SELECT jsonb_array_elements_text(${sql.json(upsert.map((u) => u.enrollment_id))}::jsonb)::uuid)`
+    : [];
+  const prevStatus = new Map(prev.map((r) => [r.enrollment_id, r.status]));
+  const alerts = date === todayStr()
+    ? upsert.filter((u) => (u.status === 'absent' || u.status === 'late') && prevStatus.get(u.enrollment_id) !== u.status)
+    : [];
   try {
     await sql.begin(async (tx) => {
       if (remove.length) {
@@ -540,6 +552,20 @@ export async function saveAttendance(groupId: string, date: string, _: State, fd
     });
   } catch (e) {
     return { message: dbMessage(e, 'تعذّر حفظ الحضور.') };
+  }
+  if (alerts.length) {
+    after(async () => {
+      const rows = await sql<{ parent_id: string; full_name: string; status: string }[]>`
+        SELECT ps.parent_id, s.full_name, a.status
+        FROM jsonb_to_recordset(${sql.json(alerts)}) AS a(enrollment_id text, status text, note text)
+        JOIN enrollments e ON e.id = a.enrollment_id::uuid AND e.school_id = ${scope.schoolId}
+        JOIN students s ON s.id = e.student_id JOIN parent_students ps ON ps.student_id = s.id`;
+      await pushEach(rows.map((r) => ({
+        parentId: r.parent_id, title: scope.schoolName,
+        body: r.status === 'absent' ? `تم تسجيل غياب «${r.full_name}» عن المدرسة اليوم` : `تم تسجيل تأخّر «${r.full_name}» عن المدرسة اليوم`,
+        data: { type: 'attendance' },
+      })));
+    });
   }
   revalidatePath('/dashboard/attendance');
   return { ok: true, message: 'تم حفظ سجل الحضور.' };

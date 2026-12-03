@@ -2,7 +2,8 @@
 // Use `dropAll` (via /seed?reset=1) when the structure changes during development.
 export const dropAll = /* sql */ `
 DROP VIEW IF EXISTS subject_results, computed_results, final_grades, grade_results, curriculum_without_scheme, class_weekly_load CASCADE;
-DROP TABLE IF EXISTS audit_log, grades, attendance, timetable_entries, textbook_handouts, textbooks, class_requests,
+DROP TABLE IF EXISTS messages, conversations, announcement_reads, announcements, school_events, device_tokens,
+  parent_students, parents, audit_log, grades, attendance, timetable_entries, textbook_handouts, textbooks, class_requests,
   inventory_items, bell_schedule, school_profile, teaching_assignments, enrollments,
   grading_schemes, curriculum, class_groups, students, transport_routes, teachers, subjects,
   classes, academic_years, users, schools CASCADE;
@@ -97,7 +98,8 @@ CREATE TABLE IF NOT EXISTS class_groups (
   capacity         SMALLINT CHECK (capacity > 0),
   UNIQUE (school_id, class_id, academic_year_id, name),
   UNIQUE (id, academic_year_id, class_id, school_id),       -- targets of the composite FKs below
-  UNIQUE (id, academic_year_id, school_id)
+  UNIQUE (id, academic_year_id, school_id),
+  UNIQUE (id, school_id)
 );
 
 -- ───────── People ─────────
@@ -296,6 +298,97 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   condition VARCHAR(10) CHECK (condition IN ('new','old')),
   note      TEXT
 );
+
+-- ───────── Parents (mobile app) ─────────
+-- A parent signs in with a phone number and sees only the children linked to him/her.
+CREATE TABLE IF NOT EXISTS parents (
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                 VARCHAR(255) NOT NULL,
+  phone                VARCHAR(30) NOT NULL UNIQUE,
+  email                TEXT,
+  password             TEXT NOT NULL,
+  must_change_password BOOLEAN NOT NULL DEFAULT TRUE,        -- true while the password was set by the school
+  is_active            BOOLEAN NOT NULL DEFAULT TRUE,
+  token_version        INTEGER NOT NULL DEFAULT 0,           -- bump to sign the parent out everywhere
+  failed_attempts      SMALLINT NOT NULL DEFAULT 0,
+  locked_until         TIMESTAMPTZ,
+  last_login_at        TIMESTAMPTZ,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS parent_students (
+  parent_id  UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  relation   VARCHAR(10) NOT NULL DEFAULT 'guardian' CHECK (relation IN ('father','mother','guardian')),
+  PRIMARY KEY (parent_id, student_id)
+);
+CREATE INDEX IF NOT EXISTS parent_students_student_idx ON parent_students (student_id);
+
+-- Expo push tokens of the parents' phones
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  parent_id  UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+  token      TEXT NOT NULL UNIQUE,
+  platform   VARCHAR(20),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────── School → parents communication ─────────
+-- class_group_id NULL = the whole school
+CREATE TABLE IF NOT EXISTS announcements (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_id       UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  class_group_id  UUID,
+  title           VARCHAR(200) NOT NULL,
+  body            TEXT NOT NULL,
+  created_by_name VARCHAR(255) NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  FOREIGN KEY (class_group_id, school_id) REFERENCES class_groups (id, school_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS announcements_school_idx ON announcements (school_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS announcement_reads (
+  announcement_id UUID NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  parent_id       UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+  read_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (announcement_id, parent_id)
+);
+
+CREATE TABLE IF NOT EXISTS school_events (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_id      UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  class_group_id UUID,
+  title          VARCHAR(200) NOT NULL,
+  description    TEXT,
+  kind           VARCHAR(10) NOT NULL DEFAULT 'event' CHECK (kind IN ('event','exam','holiday','meeting')),
+  starts_on      DATE NOT NULL,
+  ends_on        DATE NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (ends_on >= starts_on),
+  FOREIGN KEY (class_group_id, school_id) REFERENCES class_groups (id, school_id) ON DELETE CASCADE
+);
+
+-- Parent <-> school conversations
+CREATE TABLE IF NOT EXISTS conversations (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_id       UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  parent_id       UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+  student_id      UUID,
+  subject         VARCHAR(200) NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_message_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  FOREIGN KEY (student_id, school_id) REFERENCES students (id, school_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS conversations_school_idx ON conversations (school_id, last_message_at DESC);
+CREATE INDEX IF NOT EXISTS conversations_parent_idx ON conversations (parent_id, last_message_at DESC);
+CREATE TABLE IF NOT EXISTS messages (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  sender          VARCHAR(10) NOT NULL CHECK (sender IN ('parent','school')),
+  sender_name     VARCHAR(255) NOT NULL,
+  body            TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at         TIMESTAMPTZ                                   -- when the OTHER side read it
+);
+CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, created_at);
 
 -- ───────── Operations history (who changed what) ─────────
 -- Written by the application for every change to school data; rows can never be edited or deleted.

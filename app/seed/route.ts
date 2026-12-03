@@ -177,7 +177,49 @@ export async function GET(request: Request) {
         FROM jsonb_to_recordset(${tx.json(inventory)}) AS r(name text, unit text, quantity int, condition text)
         WHERE NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.school_id = ${schoolId}::uuid AND i.name = r.name AND i.unit IS NOT DISTINCT FROM r.unit)`;
 
-      // 8. Self-checks
+      // 8. DEMO for the parents' app: one parent (phone 0999000000) with two children, a welcome announcement and an event.
+      //    Delete the demo parent before going live. Add &demo=1 to the seed URL to also create sample semester-1 grades for them.
+      const demoKids = [students.find((s) => s.grp === groups[0])!.full_name, students.find((s) => s.grp === groups[1])!.full_name];
+      await tx`INSERT INTO parents (name, phone, password, must_change_password) VALUES ('ولي أمر تجريبي', '0999000000', ${hash}, FALSE)
+               ON CONFLICT (phone) DO NOTHING`;
+      await tx`
+        INSERT INTO parent_students (parent_id, student_id, relation)
+        SELECT p.id, s.id, 'guardian' FROM parents p
+        JOIN students s ON s.school_id = ${schoolId}::uuid AND s.full_name IN (SELECT jsonb_array_elements_text(${tx.json(demoKids)}))
+        WHERE p.phone = '0999000000' ON CONFLICT DO NOTHING`;
+      await tx`
+        INSERT INTO announcements (school_id, title, body, created_by_name)
+        SELECT ${schoolId}::uuid, 'مرحباً بكم في تطبيق أولياء الأمور',
+               'يمكنكم من هذا التطبيق متابعة الحضور والعلامات والجدول الأسبوعي لأبنائكم، والتواصل مع إدارة المدرسة.', ${schoolDirector.name}
+        WHERE NOT EXISTS (SELECT 1 FROM announcements WHERE school_id = ${schoolId}::uuid)`;
+      await tx`
+        INSERT INTO school_events (school_id, title, description, kind, starts_on, ends_on)
+        SELECT ${schoolId}::uuid, 'اجتماع أولياء الأمور', 'اجتماع عام في قاعة المدرسة.', 'meeting',
+               (now() AT TIME ZONE 'Asia/Damascus')::date + 14, (now() AT TIME ZONE 'Asia/Damascus')::date + 14
+        WHERE NOT EXISTS (SELECT 1 FROM school_events WHERE school_id = ${schoolId}::uuid)`;
+      if (url.searchParams.get('demo') === '1') {
+        await tx`
+          INSERT INTO grades (enrollment_id, academic_year_id, class_id, subject_id, semester, oral, homework, activity, quiz, quiz2, exam, exam2)
+          SELECT e.id, e.academic_year_id, e.class_id, cu.subject_id, 1,
+            CASE WHEN gs.oral_max     > 0 THEN ROUND(gs.oral_max     * (0.60 + ((x.h / 1)  % 35)::numeric / 100), 2) END,
+            CASE WHEN gs.homework_max > 0 THEN ROUND(gs.homework_max * (0.60 + ((x.h / 3)  % 35)::numeric / 100), 2) END,
+            CASE WHEN gs.activity_max > 0 THEN ROUND(gs.activity_max * (0.60 + ((x.h / 7)  % 35)::numeric / 100), 2) END,
+            CASE WHEN gs.quiz_max     > 0 THEN ROUND(gs.quiz_max     * (0.60 + ((x.h / 11) % 35)::numeric / 100), 2) END,
+            CASE WHEN gs.quiz2_max    > 0 THEN ROUND(gs.quiz2_max    * (0.60 + ((x.h / 13) % 35)::numeric / 100), 2) END,
+            CASE WHEN gs.exam_max     > 0 THEN ROUND(gs.exam_max     * (0.60 + ((x.h / 17) % 35)::numeric / 100), 2) END,
+            CASE WHEN gs.exam2_max    > 0 THEN ROUND(gs.exam2_max    * (0.60 + ((x.h / 19) % 35)::numeric / 100), 2) END
+          FROM enrollments e
+          JOIN students st ON st.id = e.student_id AND st.school_id = ${schoolId}::uuid
+                          AND st.full_name IN (SELECT jsonb_array_elements_text(${tx.json(demoKids)}))
+          JOIN curriculum cu ON cu.academic_year_id = e.academic_year_id AND cu.class_id = e.class_id
+          JOIN grading_schemes gs ON gs.class_id = cu.class_id AND gs.subject_id = cu.subject_id
+          CROSS JOIN LATERAL (SELECT abs(hashtext(e.id::text || cu.subject_id::text)) AS h) x
+          WHERE NOT EXISTS (SELECT 1 FROM curriculum k WHERE k.academic_year_id = cu.academic_year_id
+                              AND k.class_id = cu.class_id AND k.part_of_subject_id = cu.subject_id)
+          ON CONFLICT DO NOTHING`;
+      }
+
+      // 9. Self-checks
       const bad = await tx`
         SELECT c.name, l.total_periods FROM class_weekly_load l
         JOIN classes c ON c.id = l.class_id JOIN academic_years y ON y.id = l.academic_year_id
@@ -197,7 +239,7 @@ export async function GET(request: Request) {
         SELECT (SELECT COUNT(*) FROM students)::int AS students, (SELECT COUNT(*) FROM attendance)::int AS attendance,
                (SELECT COUNT(*) FROM timetable_entries)::int AS timetable_slots`;
       return { ...counts, provisional_schemes: provisional, subjects_without_scheme: noScheme.length,
-        accounts: [educationDirector.email, schoolDirector.email, admin.email] };
+        accounts: [educationDirector.email, schoolDirector.email, admin.email], parent_app_demo_login: '0999000000' };
     });
 
     return Response.json({ message: 'Database seeded successfully', ...report });

@@ -73,6 +73,18 @@ export function Input({
   );
 }
 
+export function Textarea({
+  name, label, defaultValue, rows = 4, ...rest
+}: { name: string; label: string; defaultValue?: string | null; rows?: number } &
+  Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'name' | 'defaultValue'>) {
+  const v = useFormState().values?.[name] ?? defaultValue ?? '';
+  return (
+    <Wrap name={name} label={label}>
+      <textarea id={name} name={name} rows={rows} defaultValue={v} className={fieldClass} {...rest} />
+    </Wrap>
+  );
+}
+
 export function Select({
   name, label, options, defaultValue, empty, disabled,
 }: { name: string; label: string; options: Opt[]; defaultValue?: string | null; empty?: string; disabled?: boolean }) {
