@@ -59,3 +59,20 @@ is append-only (a database trigger blocks updates and deletes) and is shown only
 
 Seeded accounts (password = `SEED_ADMIN_PASSWORD`, default `ChangeMe123!` — change them): `education@sharia.test`
 (education director), `director@school.test` (director of the seeded school), `admin@school.test` (school admin).
+
+## Parents' mobile app (API + school-side tools)
+The Expo app in `../parent-app` talks to this project through token-authenticated routes under `app/api/parent/*`
+(`login`, `password`, `me`, `devices`, `children/[id]/{overview,grades,attendance,timetable}`, `announcements`, `events`,
+`conversations`). Tokens are HS256 JWTs signed with `AUTH_SECRET` (no extra dependency); a password change or a disabled
+account signs the phone out; 5 wrong passwords lock the account for 15 minutes. A parent only ever sees the children
+linked to his/her account (`parent_students`).
+
+School side (sidebar section «التواصل مع أولياء الأمور»): **أولياء الأمور** (create accounts one by one or automatically
+from the guardian phones already stored on the students — passwords are shown once and the parent must change them at
+first login), **الإعلانات** (whole school or one group, with a push notification), **الرسائل** (reply to parents),
+**الأحداث** (exams, meetings, holidays). Push notifications also go out when attendance is saved with a student absent or
+late today. All of it is recorded in the operations history.
+
+`/seed` creates a demo parent (phone `0999000000`, password = `SEED_ADMIN_PASSWORD`) linked to two students, a welcome
+announcement and an event; add `&demo=1` for sample semester-1 grades for those two students. **Delete the demo parent
+before going live.**
