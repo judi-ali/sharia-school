@@ -1,5 +1,5 @@
 import { json, withParent } from '@/app/lib/parent-auth';
-import { getAttendance, getGrades, getTimetable, listAnnouncements, listEvents, todayIndex } from '@/app/lib/parent-data';
+import { getAttendance, getGrades, getTimetable, getTransportToday, listAnnouncements, listEvents, todayIndex } from '@/app/lib/parent-data';
 import { mapChild, ownChild } from '@/app/lib/parent-api';
 import { todayStr } from '@/app/lib/utils';
 
@@ -7,9 +7,10 @@ import { todayStr } from '@/app/lib/utils';
 export const GET = withParent(async (_req, parent, ctx) => {
   const child = await ownChild(parent, (await ctx.params).id);
   if (!child) return json({ error: 'not_found' }, 404);
-  const [events, announcements] = await Promise.all([listEvents(parent.id), listAnnouncements(parent.id)]);
+  const [events, announcements, bus] = await Promise.all([listEvents(parent.id), listAnnouncements(parent.id), child.route_name ? getTransportToday(child.id) : null]);
   const common = {
     child: mapChild(child),
+    bus: bus && { route: child.route_name, driver: child.driver_name, phone: child.driver_phone, ...bus },
     events: events.slice(0, 3),
     announcements: announcements.slice(0, 2).map((a) => ({ id: a.id, title: a.title, createdAt: a.created_at, school: a.school_name, read: a.read })),
   };

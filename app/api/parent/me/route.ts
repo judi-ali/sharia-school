@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { sql } from '@/app/lib/db';
-import { json, withParent } from '@/app/lib/parent-auth';
+import { json, withParent } from '@/app/lib/api-auth';
 import { getChildren, unreadCounts } from '@/app/lib/parent-data';
 import { mapChild, readJson } from '@/app/lib/parent-api';
 

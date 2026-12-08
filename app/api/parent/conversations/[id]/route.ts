@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { after } from 'next/server';
+import { pushToStaff } from '@/app/lib/push';
 import { json, withParent } from '@/app/lib/parent-auth';
 import { getConversation, sendParentMessage } from '@/app/lib/parent-data';
 import { readJson } from '@/app/lib/parent-api';
@@ -21,5 +23,8 @@ export const POST = withParent(async (req, parent, ctx) => {
   const { id } = await ctx.params;
   const p = Send.safeParse(await readJson(req));
   if (!p.success || !isUuid(id)) return json({ error: 'invalid_request' }, 400);
-  return (await sendParentMessage(parent, id, p.data.body)) ? json({ ok: true }, 201) : json({ error: 'not_found' }, 404);
+  const r = await sendParentMessage(parent, id, p.data.body);
+  if (!r) return json({ error: 'not_found' }, 404);
+  after(() => pushToStaff(r.schoolId, 'messages', { title: `رسالة من ${parent.name}`, body: `${r.subject}: ${p.data.body.slice(0, 80)}`, data: { type: 'message', id } }));
+  return json({ ok: true }, 201);
 });
