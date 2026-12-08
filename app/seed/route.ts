@@ -106,6 +106,16 @@ export async function GET(request: Request) {
         FROM jsonb_to_recordset(${tx.json(transportRoutes)}) AS r(name text, driver_name text, driver_phone text)
         WHERE NOT EXISTS (SELECT 1 FROM transport_routes t WHERE t.school_id = ${schoolId}::uuid AND t.name = r.name)`;
 
+      // bus drivers (app accounts): temporary password = SEED_ADMIN_PASSWORD, changed at first login
+      await tx`
+        INSERT INTO drivers (school_id, name, phone, password)
+        SELECT ${schoolId}::uuid, r.driver_name, r.driver_phone, ${hash}
+        FROM jsonb_to_recordset(${tx.json(transportRoutes)}) AS r(name text, driver_name text, driver_phone text)
+        WHERE r.driver_phone IS NOT NULL ON CONFLICT (phone) DO NOTHING`;
+      await tx`
+        UPDATE transport_routes t SET driver_id = d.id FROM drivers d
+        WHERE t.school_id = ${schoolId}::uuid AND d.school_id = t.school_id AND d.phone = t.driver_phone AND t.driver_id IS NULL`;
+
       const studentRows = students.map((s) => ({ ...s, route_name: s.route === null ? null : transportRoutes[s.route].name }));
       await tx`
         INSERT INTO students (school_id, full_name, status, registration_status, missing_documents, address,
@@ -239,7 +249,7 @@ export async function GET(request: Request) {
         SELECT (SELECT COUNT(*) FROM students)::int AS students, (SELECT COUNT(*) FROM attendance)::int AS attendance,
                (SELECT COUNT(*) FROM timetable_entries)::int AS timetable_slots`;
       return { ...counts, provisional_schemes: provisional, subjects_without_scheme: noScheme.length,
-        accounts: [educationDirector.email, schoolDirector.email, admin.email], parent_app_demo_login: '0999000000' };
+        accounts: [educationDirector.email, schoolDirector.email, admin.email], parent_app_demo_login: '0999000000', driver_logins: transportRoutes.map((t) => t.driver_phone) };
     });
 
     return Response.json({ message: 'Database seeded successfully', ...report });

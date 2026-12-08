@@ -49,6 +49,7 @@ export default async function Page(props: { params: Promise<{ id: string }>; sea
       </FormShell>
 
       <Section title={`طلاب الشعبة (${students.length}${group.capacity ? ` / ${group.capacity}` : ''})`}>
+        <div className="mt-2"><a href={`/dashboard/students/cards?group=${id}`} className="text-sm text-gold-600 underline">طباعة بطاقات QR لطلاب الشعبة</a></div>
         <div className={tableWrap}>
           <table className="min-w-full text-sm">
             <thead className="border-b border-ink-100 bg-ink-50">

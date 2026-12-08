@@ -17,7 +17,7 @@ export default async function Page(props: { searchParams?: Promise<{ query?: str
   return (
     <>
       <PageHeader title="الطلاب" hint="تسجيل الطلاب وتوزيعهم على الصفوف والشعب."
-        action={<LinkButton href="/dashboard/students/new">إضافة طالب</LinkButton>} />
+        action={<div className="flex gap-2"><a href="/dashboard/students/cards" className="inline-flex h-10 items-center rounded-lg border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 hover:bg-ink-50">بطاقات QR</a><LinkButton href="/dashboard/students/new">إضافة طالب</LinkButton></div>} />
       {sp?.error && <Notice>{sp.error}</Notice>}
       <Search placeholder="ابحث بالاسم أو العنوان أو الهاتف" />
       <div className={tableWrap}>

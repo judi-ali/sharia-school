@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { fetchGroupOptions, fetchRouteOptions, fetchStudent } from '@/app/lib/data';
-import { createStudent, updateStudent } from '@/app/lib/actions';
+import { createStudent, regenerateStudentQr, updateStudent } from '@/app/lib/actions';
 import { genderLabel, personStatusLabel, registrationLabel, toOptions } from '@/app/lib/labels';
 import { isUuid } from '@/app/lib/utils';
-import { PageHeader } from '@/app/ui/kit';
-import { FormShell, Input, Select } from '@/app/ui/form';
+import Link from 'next/link';
+import { btnSecondary } from '@/app/ui/styles';
+import { PageHeader, Section } from '@/app/ui/kit';
+import { DeleteButton, FormShell, Input, Select } from '@/app/ui/form';
 
 export const metadata: Metadata = { title: 'بيانات الطالب' };
 
@@ -34,6 +36,20 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
         <Select name="group_id" label="الصف والشعبة (العام الحالي)" options={groups} defaultValue={student?.group_id} empty="بدون شعبة" />
         <Select name="transport_route_id" label="خط النقل" options={routes} defaultValue={student?.transport_route_id} empty="بدون نقل" />
       </FormShell>
+      {student && (
+        <Section title="رمز QR للطالب" hint="معرّف فريد لكل طالب. اطبعه على بطاقة الطالب ليمسحه سائق الحافلة عند الاستلام والانصراف.">
+          <div className="mt-3 flex flex-wrap items-center gap-6 rounded-xl border border-ink-100 bg-white p-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/students/${student.id}/qr?scale=8`} alt={`رمز QR للطالب ${student.full_name}`} className="h-44 w-44 rounded-lg border border-ink-100" />
+            <div className="flex flex-col gap-3">
+              <a href={`/api/students/${student.id}/qr?download=1&scale=16`} download className={btnSecondary}>تنزيل الصورة (PNG)</a>
+              <Link href={`/dashboard/students/cards?student=${student.id}`} className={btnSecondary}>طباعة بطاقة الطالب</Link>
+              <DeleteButton action={regenerateStudentQr.bind(null, student.id)} label="إعادة توليد الرمز (عند ضياع البطاقة)"
+                confirm="سيتوقف الرمز القديم عن العمل فوراً وتلزم طباعة بطاقة جديدة. متابعة؟" />
+            </div>
+          </div>
+        </Section>
+      )}
     </>
   );
 }

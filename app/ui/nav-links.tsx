@@ -4,7 +4,7 @@ import {
   HomeIcon, UserGroupIcon, IdentificationIcon, BookOpenIcon, BuildingLibraryIcon, Squares2X2Icon,
   ClipboardDocumentCheckIcon, ChartBarIcon, TableCellsIcon, CalendarDaysIcon, BookmarkSquareIcon,
   TruckIcon, InboxArrowDownIcon, ArchiveBoxIcon, BuildingOffice2Icon, UsersIcon, ClockIcon,
-  MegaphoneIcon, ChatBubbleLeftRightIcon, CalendarIcon, DevicePhoneMobileIcon,
+  MegaphoneIcon, ChatBubbleLeftRightIcon, CalendarIcon, DevicePhoneMobileIcon, UserCircleIcon, MapPinIcon,
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -44,6 +44,8 @@ const sections = [
     items: [
       { name: 'الكتب', href: '/dashboard/books', icon: BookmarkSquareIcon, roles: SCHOOL },
       { name: 'النقل', href: '/dashboard/transport', icon: TruckIcon, roles: SCHOOL },
+      { name: 'حركة النقل اليوم', href: '/dashboard/transport/log', icon: MapPinIcon, roles: SCHOOL },
+      { name: 'سائقو الحافلات', href: '/dashboard/drivers', icon: UserCircleIcon, roles: SCHOOL },
       { name: 'طلبات فتح الصفوف', href: '/dashboard/requests', icon: InboxArrowDownIcon, roles: SCHOOL },
       { name: 'المستلزمات', href: '/dashboard/inventory', icon: ArchiveBoxIcon, roles: SCHOOL },
     ],

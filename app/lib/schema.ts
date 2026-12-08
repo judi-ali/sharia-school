@@ -2,7 +2,7 @@
 // Use `dropAll` (via /seed?reset=1) when the structure changes during development.
 export const dropAll = /* sql */ `
 DROP VIEW IF EXISTS subject_results, computed_results, final_grades, grade_results, curriculum_without_scheme, class_weekly_load CASCADE;
-DROP TABLE IF EXISTS messages, conversations, announcement_reads, announcements, school_events, device_tokens,
+DROP TABLE IF EXISTS transport_events, drivers, messages, conversations, announcement_reads, announcements, school_events, device_tokens,
   parent_students, parents, audit_log, grades, attendance, timetable_entries, textbook_handouts, textbooks, class_requests,
   inventory_items, bell_schedule, school_profile, teaching_assignments, enrollments,
   grading_schemes, curriculum, class_groups, students, transport_routes, teachers, subjects,
@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS users (
   role       VARCHAR(20) NOT NULL CHECK (role IN ('education_director','school_director','school_admin')),
   school_id  UUID REFERENCES schools(id) ON DELETE RESTRICT,
   is_active  BOOLEAN NOT NULL DEFAULT TRUE,
+  token_version    INTEGER NOT NULL DEFAULT 0,                 -- bump to sign the mobile app out
+  failed_attempts  SMALLINT NOT NULL DEFAULT 0,
+  locked_until     TIMESTAMPTZ,
+  last_login_at    TIMESTAMPTZ,
+  notify_messages  BOOLEAN NOT NULL DEFAULT TRUE,              -- push: new parent messages
+  notify_transport BOOLEAN NOT NULL DEFAULT TRUE,              -- push: bus pick-up / drop-off
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK ((role = 'education_director' AND school_id IS NULL) OR (role <> 'education_director' AND school_id IS NOT NULL))
 );
@@ -116,6 +122,23 @@ CREATE TABLE IF NOT EXISTS teachers (
   UNIQUE (id, school_id)
 );
 
+-- Bus drivers sign in to the mobile app with a phone number and scan the students' QR codes
+CREATE TABLE IF NOT EXISTS drivers (
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_id            UUID NOT NULL REFERENCES schools(id) ON DELETE RESTRICT,
+  name                 VARCHAR(255) NOT NULL,
+  phone                VARCHAR(30) NOT NULL UNIQUE,
+  password             TEXT NOT NULL,
+  must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
+  is_active            BOOLEAN NOT NULL DEFAULT TRUE,
+  token_version        INTEGER NOT NULL DEFAULT 0,
+  failed_attempts      SMALLINT NOT NULL DEFAULT 0,
+  locked_until         TIMESTAMPTZ,
+  last_login_at        TIMESTAMPTZ,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (id, school_id)
+);
+
 -- School buses ("سرافيس"): one row per route
 CREATE TABLE IF NOT EXISTS transport_routes (
   id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -123,14 +146,17 @@ CREATE TABLE IF NOT EXISTS transport_routes (
   name         VARCHAR(120) NOT NULL,                        -- 'دورة الأشرفية'
   driver_name  VARCHAR(255) NOT NULL,
   driver_phone VARCHAR(30),
+  driver_id    UUID UNIQUE,                                   -- the driver's app account (optional)
   UNIQUE (school_id, name),
-  UNIQUE (id, school_id)
+  UNIQUE (id, school_id),
+  FOREIGN KEY (driver_id, school_id) REFERENCES drivers (id, school_id) ON DELETE SET NULL (driver_id)
 );
 
 CREATE TABLE IF NOT EXISTS students (
   id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id           UUID NOT NULL REFERENCES schools(id) ON DELETE RESTRICT,
   student_number      VARCHAR(30),                           -- school-issued ID (optional until issued)
+  qr_token            VARCHAR(40) NOT NULL UNIQUE DEFAULT replace(gen_random_uuid()::text, '-', ''),  -- printed as a QR code
   full_name           VARCHAR(255) NOT NULL,
   gender              VARCHAR(10) NOT NULL DEFAULT 'male' CHECK (gender IN ('male','female')),
   date_of_birth       DATE,
@@ -323,14 +349,16 @@ CREATE TABLE IF NOT EXISTS parent_students (
 );
 CREATE INDEX IF NOT EXISTS parent_students_student_idx ON parent_students (student_id);
 
--- Expo push tokens of the parents' phones
+-- Expo push tokens of the phones running the app (parents, bus drivers, school staff)
 CREATE TABLE IF NOT EXISTS device_tokens (
   id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  parent_id  UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+  role       VARCHAR(10) NOT NULL CHECK (role IN ('parent','driver','staff')),
+  owner_id   UUID NOT NULL,
   token      TEXT NOT NULL UNIQUE,
   platform   VARCHAR(20),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS device_tokens_owner_idx ON device_tokens (role, owner_id);
 
 -- ───────── School → parents communication ─────────
 -- class_group_id NULL = the whole school
@@ -389,6 +417,25 @@ CREATE TABLE IF NOT EXISTS messages (
   read_at         TIMESTAMPTZ                                   -- when the OTHER side read it
 );
 CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, created_at);
+
+-- ───────── Bus pick-up / drop-off scans ─────────
+-- picked_up = taken from the home stop, heading to school · dropped_off = arrived at the home stop (انصراف)
+CREATE TABLE IF NOT EXISTS transport_events (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_id   UUID NOT NULL,
+  route_id    UUID NOT NULL,
+  student_id  UUID NOT NULL,
+  driver_id   UUID,
+  kind        VARCHAR(12) NOT NULL CHECK (kind IN ('picked_up','dropped_off')),
+  method      VARCHAR(10) NOT NULL DEFAULT 'qr' CHECK (method IN ('qr','manual')),
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  event_date  DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'Asia/Damascus')::date),
+  FOREIGN KEY (route_id, school_id) REFERENCES transport_routes (id, school_id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id, school_id) REFERENCES students (id, school_id) ON DELETE CASCADE,
+  FOREIGN KEY (driver_id, school_id) REFERENCES drivers (id, school_id) ON DELETE SET NULL (driver_id),
+  UNIQUE (student_id, kind, event_date)                        -- one pick-up and one drop-off per student per day
+);
+CREATE INDEX IF NOT EXISTS transport_events_route_idx ON transport_events (route_id, event_date);
 
 -- ───────── Operations history (who changed what) ─────────
 -- Written by the application for every change to school data; rows can never be edited or deleted.

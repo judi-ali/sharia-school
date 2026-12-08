@@ -211,6 +211,16 @@ export async function getConversation(parentId: string, id: string) {
   return { ...c, messages };
 }
 
+export async function getTransportToday(studentId: string) {
+  const rows = await sql<{ kind: string; occurred_at: Date }[]>`
+    SELECT kind, occurred_at FROM transport_events
+    WHERE student_id = ${studentId} AND event_date = ((now() AT TIME ZONE 'Asia/Damascus')::date)`;
+  return {
+    pickedUpAt: rows.find((r) => r.kind === 'picked_up')?.occurred_at ?? null,
+    droppedOffAt: rows.find((r) => r.kind === 'dropped_off')?.occurred_at ?? null,
+  };
+}
+
 export async function createConversation(parent: Parent, studentId: string, subject: string, body: string) {
   return sql.begin(async (tx) => {
     const [st] = await tx<{ school_id: string }[]>`
@@ -220,16 +230,16 @@ export async function createConversation(parent: Parent, studentId: string, subj
     const [c] = await tx<{ id: string }[]>`
       INSERT INTO conversations (school_id, parent_id, student_id, subject) VALUES (${st.school_id}, ${parent.id}, ${studentId}, ${subject}) RETURNING id`;
     await tx`INSERT INTO messages (conversation_id, sender, sender_name, body) VALUES (${c.id}, 'parent', ${parent.name}, ${body})`;
-    return c.id;
+    return { id: c.id, schoolId: st.school_id };
   });
 }
 
 export async function sendParentMessage(parent: Parent, conversationId: string, body: string) {
   return sql.begin(async (tx) => {
-    const [c] = await tx`SELECT id FROM conversations WHERE id = ${conversationId} AND parent_id = ${parent.id}`;
-    if (!c) return false;
+    const [c] = await tx<{ school_id: string; subject: string }[]>`SELECT school_id, subject FROM conversations WHERE id = ${conversationId} AND parent_id = ${parent.id}`;
+    if (!c) return null;
     await tx`INSERT INTO messages (conversation_id, sender, sender_name, body) VALUES (${conversationId}, 'parent', ${parent.name}, ${body})`;
     await tx`UPDATE conversations SET last_message_at = now() WHERE id = ${conversationId}`;
-    return true;
+    return { schoolId: c.school_id, subject: c.subject };
   });
 }

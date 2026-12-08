@@ -190,6 +190,20 @@ export async function updateStudent(id: string, _: State, fd: FormData): Promise
   return back('/dashboard/students') as never;
 }
 
+// A lost or leaked card: the old QR code stops working immediately
+export async function regenerateStudentQr(id: string) {
+  const scope = await requireSchool();
+  const path = `/dashboard/students/${id}`;
+  const before = await snapshot('students', id, scope.schoolId);
+  if (!before) return back('/dashboard/students', 'الطالب غير موجود.');
+  await sql.begin(async (tx) => {
+    await tx`UPDATE students SET qr_token = replace(gen_random_uuid()::text, '-', '') WHERE id = ${id} AND school_id = ${scope.schoolId}`;
+    await audit(scope, 'update', 'student', id, `إعادة توليد رمز QR للطالب «${String(before.full_name)}»`, null, tx);
+  });
+  revalidatePath(path);
+  return back(path);
+}
+
 /* ───────── teachers ───────── */
 const TeacherSchema = z.object({
   full_name: text('الاسم مطلوب'),

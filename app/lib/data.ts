@@ -475,3 +475,45 @@ export async function fetchInventoryItem(id: string) {
     SELECT id, name, unit, quantity, condition, note FROM inventory_items WHERE id = ${id} AND school_id = ${sch}`;
   return i;
 }
+
+/* ───────── QR cards ───────── */
+// Students for the printable cards: one student, a group, a bus route, or every active student of the school
+export async function fetchCardStudents(f: { studentId?: string; groupId?: string; routeId?: string }) {
+  const sch = await sid();
+  return sql<{ id: string; full_name: string; group_label: string | null; route_name: string | null }[]>`
+    SELECT s.id, s.full_name, tr.name AS route_name,
+      (SELECT c.name || ' - ' || g.name FROM enrollments e JOIN class_groups g ON g.id = e.class_group_id JOIN classes c ON c.id = g.class_id
+        WHERE e.student_id = s.id AND e.academic_year_id = ${currentYear()}) AS group_label
+    FROM students s LEFT JOIN transport_routes tr ON tr.id = s.transport_route_id
+    WHERE s.school_id = ${sch} AND s.status = 'active'
+      AND (${f.studentId ?? null}::uuid IS NULL OR s.id = ${f.studentId ?? null}::uuid)
+      AND (${f.routeId ?? null}::uuid IS NULL OR s.transport_route_id = ${f.routeId ?? null}::uuid)
+      AND (${f.groupId ?? null}::uuid IS NULL OR EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = s.id AND e.class_group_id = ${f.groupId ?? null}::uuid))
+    ORDER BY s.full_name`;
+}
+
+/* ───────── Bus drivers ───────── */
+export async function fetchDrivers() {
+  const sch = await sid();
+  return sql<{ id: string; name: string; phone: string; is_active: boolean; must_change_password: boolean; last_login_at: Date | null; route_name: string | null }[]>`
+    SELECT d.id, d.name, d.phone, d.is_active, d.must_change_password, d.last_login_at, r.name AS route_name
+    FROM drivers d LEFT JOIN transport_routes r ON r.driver_id = d.id
+    WHERE d.school_id = ${sch} ORDER BY d.name`;
+}
+
+export async function fetchDriver(id: string) {
+  const sch = await sid();
+  const [d] = await sql<{ id: string; name: string; phone: string; is_active: boolean; route_id: string | null }[]>`
+    SELECT d.id, d.name, d.phone, d.is_active, r.id AS route_id
+    FROM drivers d LEFT JOIN transport_routes r ON r.driver_id = d.id
+    WHERE d.id = ${id} AND d.school_id = ${sch}`;
+  return d;
+}
+
+// Routes that can be given to a driver: free ones (and the driver's own)
+export async function fetchFreeRoutes(driverId: string | null) {
+  const sch = await sid();
+  return sql<{ value: string; label: string }[]>`
+    SELECT id AS value, name AS label FROM transport_routes
+    WHERE school_id = ${sch} AND (driver_id IS NULL OR driver_id = ${driverId}::uuid) ORDER BY name`;
+}

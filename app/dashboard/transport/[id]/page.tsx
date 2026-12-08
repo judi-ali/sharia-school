@@ -33,6 +33,7 @@ export default async function Page(props: { params: Promise<{ id: string }>; sea
       {sp?.error && <Notice>{sp.error}</Notice>}
       {form}
       <Section title={`الركاب (${passengers.length})`}>
+        <div className="mt-2"><a href={`/dashboard/students/cards?route=${id}`} className="text-sm text-gold-600 underline">طباعة بطاقات QR لركاب الخط</a></div>
         <div className={tableWrap}>
           <table className="min-w-full text-sm">
             <thead className="border-b border-ink-100 bg-ink-50">
