@@ -76,3 +76,15 @@ late today. All of it is recorded in the operations history.
 `/seed` creates a demo parent (phone `0999000000`, password = `SEED_ADMIN_PASSWORD`) linked to two students, a welcome
 announcement and an event; add `&demo=1` for sample semester-1 grades for those two students. **Delete the demo parent
 before going live.**
+
+## Student QR codes, bus drivers and the staff app
+* Every student has a unique, unguessable `qr_token`; the QR code contains `shq1:<token>`. On the student page: preview, **download PNG**
+  (`/api/students/:id/qr?download=1`), print a card, or **regenerate** (a lost card stops working at once). Batch printing: `/dashboard/students/cards`
+  (also `?group=` / `?route=`). The QR generator is dependency-free (`app/lib/qr.ts`, `png.ts`) and verified by decoding with OpenCV.
+* **سائقو الحافلات** (`/dashboard/drivers`): a driver account (phone + temporary password) bound to one bus route. In the app the driver scans a
+  card and chooses *استلام من المحطة* (`picked_up`) or *انصراف* (`dropped_off`); each student can be scanned once per kind per day. The scan is
+  rejected when the student is not on the driver's route. `transport_events` holds the log; **حركة النقل اليوم** shows it.
+* Parents (and school staff who left transport alerts on) get a push notification for every scan.
+* One mobile login for everybody: `POST /api/auth/login` (email → staff, phone → parent / driver). Role APIs: `/api/parent/*`, `/api/driver/*`,
+  `/api/staff/*` (summary, messages, announcements, transport, student lookup by QR, schools for the education director).
+  Staff actions done in the app are written to the operations history like dashboard actions.
