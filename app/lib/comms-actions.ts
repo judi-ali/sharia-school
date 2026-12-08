@@ -146,7 +146,7 @@ export async function bulkCreateParents(_: State): Promise<State> {
     WHERE s.school_id = ${scope.schoolId} AND s.status = 'active' AND s.guardian_phone IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM parent_students ps WHERE ps.student_id = s.id)
     ORDER BY s.full_name`;
-  const groups = new Map<string, typeof students>();
+    const groups = new Map<string, (typeof students)[number][]>();
   for (const s of students) {
     const phone = normalizePhone(s.guardian_phone);
     if (phone.length < 9) continue;
